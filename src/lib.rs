@@ -4,13 +4,13 @@
 extern crate alloc;
 
 #[cfg(feature = "std")]
+use std::format;
+#[cfg(feature = "std")]
 use std::string::String;
 #[cfg(feature = "std")]
 use std::string::ToString;
 #[cfg(feature = "std")]
 use std::vec::Vec;
-#[cfg(feature = "std")]
-use std::format;
 
 #[cfg(not(feature = "std"))]
 use alloc::format;
@@ -25,7 +25,7 @@ use alloc::vec::Vec;
 pub const DEFAULT_TOLERANCE: f64 = 1e-9;
 
 /// Natural log of 2, used for base-2 entropy.
-const LN_2: f64 = 0.6931471805599453;
+const LN_2: f64 = core::f64::consts::LN_2;
 
 // ---------------------------------------------------------------------------
 // Structs
@@ -40,7 +40,8 @@ pub struct ConservationReport {
     pub tolerance: f64,
     /// Whether the check passed.
     pub passed: bool,
-    /// Monotonic timestamp (milliseconds since some epoch; caller-defined).
+    /// From the clock in use. The default is milliseconds since the Unix
+    /// epoch with `std`, and 0 (no clock) without it.
     pub timestamp_ms: u64,
     /// Optional label for the check.
     pub label: Option<String>,
@@ -49,9 +50,9 @@ pub struct ConservationReport {
 impl ConservationReport {
     /// Create a new report from parts and a total.
     pub fn new(parts: &[f64], total: f64, tolerance: f64, timestamp_ms: u64) -> Self {
-        let sum: f64 = parts.iter().copied().sum();
+        let sum = sum(parts);
         let delta = sum - total;
-        let passed = delta.abs() <= tolerance;
+        let passed = holds(delta, tolerance);
         Self {
             delta,
             tolerance,
@@ -70,13 +71,13 @@ impl ConservationReport {
     /// Serialize to compact JSON (hand-rolled, no serde).
     pub fn to_json(&self) -> String {
         let label_json = match &self.label {
-            Some(l) => format!(",\"label\":\"{}\"", l),
+            Some(l) => format!(",\"label\":{}", json_string(l)),
             None => String::new(),
         };
         format!(
-            "{{\"delta\":{},{},\"tolerance\":{},{},\"ts\":{}}}",
+            "{{\"delta\":{},\"passed\":{},\"tolerance\":{}{},\"ts\":{}}}",
             fmt_f64(self.delta),
-            if self.passed { "\"passed\":true" } else { "\"passed\":false" },
+            self.passed,
             fmt_f64(self.tolerance),
             label_json,
             self.timestamp_ms,
@@ -127,12 +128,23 @@ pub fn verify_conservation_with_tolerance(
     ConservationReport::new(parts, total, tolerance, ts)
 }
 
+/// Is `p` a probability distribution (to within rounding)?
+fn is_distribution(p: &[f64]) -> bool {
+    p.iter()
+        .all(|x| (0.0..=1.0 + DEFAULT_TOLERANCE).contains(x))
+        && (sum(p) - 1.0).abs() <= DEFAULT_TOLERANCE
+}
+
 /// Compute Shannon entropy in base-2 for a probability distribution.
 ///
 /// H(p) = -Σ p_i * log2(p_i)
 ///
-/// Elements that are zero are skipped (0 * log(0) → 0).
+/// Elements that are zero are skipped (0 * log(0) → 0). An empty slice gives 0.
+/// NaN if a value is negative or not finite, or the values do not sum to 1.
 pub fn shannon_entropy(probs: &[f64]) -> f64 {
+    if !probs.is_empty() && !is_distribution(probs) {
+        return f64::NAN;
+    }
     let mut h = 0.0f64;
     for &p in probs {
         if p > 0.0 {
@@ -146,14 +158,20 @@ pub fn shannon_entropy(probs: &[f64]) -> f64 {
 ///
 /// D(p||q) = Σ p_i * log2(p_i / q_i)
 ///
-/// Panics if `p` and `q` have different lengths or if any `q_i == 0` where `p_i > 0`.
+/// Infinite if some `q_i == 0` where `p_i > 0`. NaN if the lengths differ or
+/// either slice is not a probability distribution.
 pub fn kl_divergence(p: &[f64], q: &[f64]) -> f64 {
-    assert_eq!(p.len(), q.len(), "p and q must have equal length");
+    if p.len() != q.len() || !is_distribution(p) || !is_distribution(q) {
+        return f64::NAN;
+    }
     let mut d = 0.0f64;
     for (&pi, &qi) in p.iter().zip(q.iter()) {
         if pi > 0.0 {
-            assert!(qi > 0.0, "q_i must be > 0 where p_i > 0");
-            d += pi * (ln_f64(pi / qi) / LN_2);
+            if qi == 0.0 {
+                return f64::INFINITY;
+            }
+            // Two logarithms: pi / qi can overflow.
+            d += pi * ((ln_f64(pi) - ln_f64(qi)) / LN_2);
         }
     }
     d
@@ -164,7 +182,7 @@ pub fn kl_divergence(p: &[f64], q: &[f64]) -> f64 {
 /// `m` is row-major: `[a, b, c, d]` → `|a b; c d| = ad - bc`.
 pub fn verify_determinant(m: &[f64; 4], expected_det: f64) -> bool {
     let det = m[0] * m[3] - m[1] * m[2];
-    (det - expected_det).abs() <= DEFAULT_TOLERANCE
+    holds(det - expected_det, DEFAULT_TOLERANCE)
 }
 
 // ---------------------------------------------------------------------------
@@ -207,7 +225,7 @@ impl EdgeVerifier {
     pub fn verify_det(&mut self, m: &[f64; 4], expected: f64, label: &str) -> bool {
         let ts = (self.now_fn)();
         let det = m[0] * m[3] - m[1] * m[2];
-        let passed = (det - expected).abs() <= DEFAULT_TOLERANCE;
+        let passed = holds(det - expected, DEFAULT_TOLERANCE);
         let delta = det - expected;
         self.checks.push(ConservationReport {
             delta,
@@ -234,24 +252,51 @@ impl EdgeVerifier {
     }
 }
 
+impl Default for EdgeVerifier {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-/// Monotonic counter-based timestamp.
+/// A check passes only for a finite difference within a finite tolerance.
+fn holds(delta: f64, tolerance: f64) -> bool {
+    delta.is_finite() && tolerance.is_finite() && delta.abs() <= tolerance
+}
+
+/// Compensated (Neumaier) summation: small terms are not lost beside large ones.
+fn sum(values: &[f64]) -> f64 {
+    let (mut s, mut c) = (0.0f64, 0.0f64);
+    for &v in values {
+        let t = s + v;
+        c += if s.abs() >= v.abs() {
+            (s - t) + v
+        } else {
+            (v - t) + s
+        };
+        s = t;
+    }
+    if s.is_finite() {
+        s + c
+    } else {
+        s
+    }
+}
+
+#[cfg(feature = "std")]
 fn raw_timestamp_ms() -> u64 {
-    #[cfg(feature = "std")]
-    {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static COUNTER: AtomicU64 = AtomicU64::new(0);
-        COUNTER.fetch_add(1, Ordering::Relaxed)
-    }
-    #[cfg(not(feature = "std"))]
-    {
-        static mut COUNTER: u64 = 0;
-        // In no_std embedded, supply your own clock via with_clock().
-        unsafe { COUNTER += 1; COUNTER }
-    }
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// There is no clock without `std`; supply one with [`EdgeVerifier::with_clock`].
+#[cfg(not(feature = "std"))]
+fn raw_timestamp_ms() -> u64 {
+    0
 }
 
 /// Wrapper for f64 natural log that works in both std and no_std.
@@ -262,30 +307,62 @@ fn ln_f64(x: f64) -> f64 {
 
 #[cfg(not(feature = "std"))]
 fn ln_f64(x: f64) -> f64 {
-    libm::log(x)
+    ln_core(x)
 }
 
-/// Format an f64 as a compact JSON number.
-pub(crate) fn fmt_f64(v: f64) -> String {
-    if v.is_nan() {
-        return "null".to_string();
-    }
-    if v.is_infinite() {
-        return if v.is_sign_positive() { "1e308".to_string() } else { "-1e308".to_string() };
-    }
-    let s = format!("{}", v);
-    if s.contains('.') {
-        let trimmed = s.trim_end_matches('0');
-        if trimmed.ends_with('.') {
-            format!("{}0", trimmed)
-        } else {
-            trimmed.to_string()
-        }
+/// Natural logarithm of a positive finite number using only `core`.
+#[cfg(any(test, not(feature = "std")))]
+pub(crate) fn ln_core(x: f64) -> f64 {
+    // Scale subnormals into the normal range first.
+    let (x, shift) = if x < f64::MIN_POSITIVE {
+        (x * (1u64 << 54) as f64, -54)
     } else {
-        s
+        (x, 0)
+    };
+    let bits = x.to_bits();
+    let mut e = ((bits >> 52) & 0x7ff) as i32 - 1023 + shift;
+    let mut m = f64::from_bits((bits & 0x000f_ffff_ffff_ffff) | 0x3ff0_0000_0000_0000);
+    if m > core::f64::consts::SQRT_2 {
+        m *= 0.5;
+        e += 1;
+    }
+    // ln m = 2 atanh z = 2 (z + z^3/3 + ...), with |z| < 0.172.
+    let z = (m - 1.0) / (m + 1.0);
+    let z2 = z * z;
+    let series = (0..12)
+        .rev()
+        .fold(0.0, |acc, k| acc * z2 + 1.0 / (2 * k + 1) as f64);
+    f64::from(e) * core::f64::consts::LN_2 + 2.0 * z * series
+}
+
+/// A JSON string literal.
+fn json_string(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Format an f64 as a compact JSON number. NaN and infinity become `null`.
+pub(crate) fn fmt_f64(v: f64) -> String {
+    if v.is_finite() {
+        format!("{}", v)
+    } else {
+        "null".to_string()
     }
 }
 
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
