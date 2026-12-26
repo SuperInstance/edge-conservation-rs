@@ -29,7 +29,7 @@ Where ε is the tolerance (default 10⁻⁹). This catches:
 
 $$H(X) = -\sum_{i} p_i \log_2 p_i$$
 
-Computed with natural-log conversion: `H = -Σ p_i × ln(p_i) / ln(2)`. Zero-probability entries are skipped (the limit `0 × log(0) → 0`). The implementation uses a `ln_f64` wrapper that dispatches to `f64::ln()` in `std` mode or `libm::log()` in `no_std` mode.
+Computed with natural-log conversion: `H = -Σ p_i × ln(p_i) / ln(2)`. Zero-probability entries are skipped (the limit `0 × log(0) → 0`). The implementation uses a `ln_f64` wrapper that dispatches to `f64::ln()` in `std` mode or a `core`-only series in `no_std` mode.
 
 **Properties verified**:
 - Uniform distribution over n outcomes: H = log₂(n) bits
@@ -40,11 +40,11 @@ Computed with natural-log conversion: `H = -Σ p_i × ln(p_i) / ln(2)`. Zero-pro
 
 $$D_{KL}(P \| Q) = \sum_{i} p_i \log_2 \frac{p_i}{q_i}$$
 
-The implementation panics if any `q_i = 0` where `p_i > 0` (support violation — Q doesn't cover P's support). This is a deliberate design choice: silent zero-padding would hide distributional bugs.
+It is infinite if some `q_i = 0` where `p_i > 0`, and NaN if the lengths differ or an input is not a probability distribution.
 
 **Properties**: D_KL ≥ 0 (Gibbs' inequality). D_KL = 0 iff P = Q.
 
-### Jensen-Shannon and Determinant Checks
+### Determinant Check
 
 The 2×2 determinant check verifies `ad − bc = expected` within tolerance — used to confirm that transformation matrices maintain their expected orientation (non-singular, specific scaling).
 
@@ -63,6 +63,15 @@ Where n = input length, k = accumulated checks.
 ### Binary Size
 
 Release profile uses `opt-level = "z"`, LTO, single codegen unit, and symbol stripping — producing minimal binary footprint for embedded targets.
+
+## Install
+
+```toml
+[dependencies]
+edge-conservation = "0.2"
+# without std (needs `alloc`):
+# edge-conservation = { version = "0.2", default-features = false }
+```
 
 ## Quick Start
 
@@ -96,7 +105,7 @@ println!("{}", summary.to_json());
 - `verify_determinant(m: &[f64; 4], expected_det: f64) -> bool` — 2×2 determinant check
 
 ### `EdgeVerifier`
-- `new() -> Self` — Default monotonic clock
+- `new() -> Self` — Wall clock in milliseconds with `std`; without it every timestamp is 0
 - `with_clock(fn() -> u64) -> Self` — Custom clock for testing
 - `verify(&mut self, parts, total, tolerance, label) -> bool` — Record a sum check
 - `verify_det(&mut self, m, expected, label) -> bool` — Record a determinant check
@@ -132,3 +141,7 @@ See the full architecture: [ARCHITECTURE.md](https://github.com/SuperInstance/Su
 ## License
 
 MIT
+
+## Version history
+
+See crates.io for releases and CHANGELOG.md for what changed.

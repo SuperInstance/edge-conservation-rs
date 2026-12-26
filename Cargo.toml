@@ -1,12 +1,13 @@
 [package]
 name = "edge-conservation"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Conservation-law verification for edge deployment (no_std, small binary)"
 license = "MIT"
 repository = "https://github.com/SuperInstance/edge-conservation-rs"
 keywords = ["conservation", "verification", "edge", "no_std", "embedded"]
 categories = ["science", "embedded", "no-std"]
+exclude = ["AGENT.md", "memory/", "CLAUDE.md", "target/"]
 
 [dependencies]
 
