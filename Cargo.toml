@@ -1,6 +1,6 @@
 [package]
 name = "edge-conservation"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 description = "Conservation-law verification for edge deployment (no_std, small binary)"
 license = "MIT"
