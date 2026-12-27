@@ -366,3 +366,8 @@ mod tests;
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
+
+/// Lego stud: `|sum(parts) - total|`, the conservation error.
+pub fn max_constraint_error(parts: &[f64], total: f64) -> f64 {
+    (parts.iter().sum::<f64>() - total).abs()
+}
