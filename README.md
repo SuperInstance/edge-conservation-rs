@@ -151,6 +151,11 @@ See the full architecture: [ARCHITECTURE.md](https://github.com/SuperInstance/Su
 3. The Rust Embedded Working Group. "The Embedded Rust Book." [docs.rust-embedded.org/book](https://docs.rust-embedded.org/book/)
 4. Goldberg, D. (1991). "What Every Computer Scientist Should Know About Floating-Point Arithmetic." *ACM Computing Surveys, 23(1).*
 
+## Related crates
+
+- [conservation-sheaf-flow](https://crates.io/crates/conservation-sheaf-flow) — Vector diffusion on a graph with one restriction map per edge, with spectral gap and conservation checks
+- [heat-spectral](https://crates.io/crates/heat-spectral) — Heat diffusion on graphs — equilibration time, spectral filtering, Fiedler value
+
 ## License
 
 MIT

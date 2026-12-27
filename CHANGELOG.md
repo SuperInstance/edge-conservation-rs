@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+Hardening release: version 0.2.0->0.2.1; README related-crates cross-links.
+
 ## 0.2.0
 
 - **Fixed: JSON output was never valid** (a doubled comma). Labels are now escaped, and NaN and
