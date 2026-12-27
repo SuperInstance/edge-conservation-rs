@@ -73,6 +73,19 @@ edge-conservation = "0.2"
 # edge-conservation = { version = "0.2", default-features = false }
 ```
 
+## Example
+
+```bash
+cargo run --example verify        # sum/entropy/KL checks with JSON reports
+cargo run --release --example scale_bench  # throughput harness
+cargo test --no-default-features  # no_std build
+```
+
+Measured scale results: [docs/THOR-PROVING-GROUND.md](docs/THOR-PROVING-GROUND.md).
+
+Pairs with [conservation-sheaf-flow](https://crates.io/crates/conservation-sheaf-flow):
+diffuse conserved quantities there, then audit the totals here on the edge.
+
 ## Quick Start
 
 ```rust

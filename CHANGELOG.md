@@ -9,3 +9,4 @@
 - Sums are compensated, so small parts beside large ones are kept.
 - `kl_divergence` no longer panics; entropy and divergence of a non-distribution are NaN.
 - A check with a non-finite difference or tolerance does not pass.
+- Metadata completed (documentation, readme), `examples/verify.rs` and a throughput harness added; measured on the Jetson AGX Thor in `docs/THOR-PROVING-GROUND.md`.
